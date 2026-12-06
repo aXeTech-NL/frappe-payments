@@ -228,6 +228,17 @@ class TestMollieFirstPayment(unittest.TestCase):
 		self.assertNotEqual(customer_call.kwargs["idempotency_key"], payment_call.kwargs["idempotency_key"])
 		self.assertEqual(result["checkout_url"], "https://www.mollie.com/checkout/test")
 
+	def test_first_method_is_explicit_only_for_opted_in_buyers(self):
+		controller = settings()
+		for method in (None, "ideal"):
+			controller._post = MagicMock(side_effect=[{"id": "cst_customer1"}, payment()])
+			controller.begin_first_payment(
+				first_request(**({"first_payment_method": method} if method else {}))
+			)
+			payload = controller._post.call_args.args[1]
+			self.assertEqual(payload.get("method"), method)
+			self.assertEqual(payload["metadata"].get("first_payment_method"), method)
+
 	def test_reuses_only_an_authoritatively_correlated_customer(self):
 		controller = settings()
 		controller._get = MagicMock(return_value=customer())
@@ -644,6 +655,30 @@ class TestMollieAuthoritativeFetchAndClient(unittest.TestCase):
 		self.assertNotIn("webhookUrl", bundle["payment"])
 		self.assertNotIn("billingEmail", bundle["payment"])
 		controller._get.assert_any_call("/customers/cst_customer1/mandates")
+
+	def test_explicit_ideal_requires_a_matching_direct_debit_mandate(self):
+		controller = settings()
+		paid = payment(
+			status="paid",
+			method="ideal",
+			mandateId="mdt_selected1",
+			metadata={**REFERENCES, "first_payment_method": "ideal"},
+		)
+		for returned, method, accept in [
+			("mdt_other1", "directdebit", False),
+			("mdt_selected1", "creditcard", False),
+			("mdt_selected1", "directdebit", True),
+		]:
+			controller._get = MagicMock(
+				side_effect=[paid, {"_embedded": {"mandates": [mandate(id=returned, method=method)]}}]
+			)
+			if accept:
+				self.assertEqual(
+					controller.fetch_authoritative_event("tr_payment1")["mandate"]["id"], returned
+				)
+			else:
+				with self.assertRaises(MollieMandatePending):
+					controller.fetch_authoritative_event("tr_payment1")
 
 	def test_paid_first_payment_prefers_a_valid_mandate_and_retries_when_none_is_ready(self):
 		controller = settings()

@@ -165,6 +165,7 @@ _FIRST_PAYMENT_OPTIONAL = frozenset(
 		"contract_version",
 		"customer_email",
 		"customer_locale",
+		"first_payment_method",
 		"customer_name",
 		"metadata",
 		"provider_customer_id",
@@ -436,6 +437,10 @@ def _normalize_first_payment_request(request) -> FrozenDict:
 		)
 	if data.get("customer_email") is not None:
 		normalized["customer_email"] = _normalize_email(data["customer_email"])
+	if "first_payment_method" in data:
+		normalized["first_payment_method"] = _normalize_choice(
+			data["first_payment_method"], "first_payment_method", {"ideal"}
+		)
 	if data.get("customer_locale") is not None:
 		normalized["customer_locale"] = _normalize_customer_locale(data["customer_locale"])
 	normalized.update(_metadata_if_present(data))
