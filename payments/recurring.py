@@ -742,7 +742,7 @@ def _validate_mapping_fields(value, label, required, allowed):
 
 def _normalize_version(data) -> int:
 	version = data.get("contract_version", CONTRACT_VERSION)
-	if type(version) is not int or version != CONTRACT_VERSION:
+	if not isinstance(version, int) or isinstance(version, bool) or version != CONTRACT_VERSION:
 		raise RecurringPaymentValidationError(
 			f"Unsupported recurring-payment contract_version {version!r}; expected {CONTRACT_VERSION}"
 		)
@@ -971,7 +971,7 @@ def _positive_int_if_present(data, field) -> dict:
 	if field not in data:
 		return {}
 	value = data[field]
-	if type(value) is not int or value <= 0:
+	if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
 		raise RecurringPaymentValidationError(f"{field} must be a positive integer")
 	return {field: value}
 
