@@ -59,7 +59,7 @@ merchant_reference, customer_reference, amount, currency, description,
 redirect_url, webhook_url, idempotency_key
 ```
 
-Optional fields: `contract_version`, `metadata`, `provider_customer_id`, `customer_name`, `customer_email`, `customer_locale`.
+Optional fields: `contract_version`, `metadata`, `provider_customer_id`, `customer_name`, `customer_email`, `customer_locale`, `first_payment_method`. The Mollie adapter supports `first_payment_method="ideal"` for a first payment followed by SEPA debit. For that flow it requires the returned first payment's valid, matching direct-debit mandate, not another mandate on the same customer. Omitting the field preserves the existing checkout choice. No separate Wero flow has been verified.
 
 For a new provider customer, omit `provider_customer_id` and supply both `customer_name` and `customer_email`; the controller creates the provider customer and returns its opaque ID in the payment snapshot. For reuse, supply `provider_customer_id`; name and email may then be omitted. If optional name, email, or locale values are supplied in either flow, they are normalized and bounded as documented above. A provider result cannot change a supplied `provider_customer_id`.
 

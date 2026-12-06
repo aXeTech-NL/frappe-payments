@@ -102,6 +102,9 @@ class MollieSettings(MollieCheckoutMixin, Document):
 				"metadata": _provider_metadata(request),
 				"redirectUrl": request["redirect_url"],
 				"sequenceType": "first",
+				**(
+					{"method": request["first_payment_method"]} if request.get("first_payment_method") else {}
+				),
 				"webhookUrl": request["webhook_url"],
 			},
 			idempotency_key=_derived_idempotency_key(
@@ -139,7 +142,7 @@ class MollieSettings(MollieCheckoutMixin, Document):
 				self.gateway_name, request["idempotency_key"], "subscription"
 			),
 		)
-		snapshot = _subscription_snapshot(subscription)
+		snapshot = _subscription_snapshot({"customerId": request["provider_customer_id"], **subscription})
 		_assert_correlated(snapshot, request)
 		return snapshot
 
@@ -162,7 +165,9 @@ class MollieSettings(MollieCheckoutMixin, Document):
 			if receipt["state"] == "canceled":
 				return before_snapshot
 		else:
-			before_snapshot = _subscription_snapshot(self._get(path))
+			before_snapshot = _subscription_snapshot(
+				{"customerId": request["provider_customer_id"], **self._get(path)}
+			)
 			_assert_correlated(before_snapshot, request)
 			_store_cancel_receipt(self.gateway_name, request, "known", before_snapshot)
 
@@ -188,7 +193,7 @@ class MollieSettings(MollieCheckoutMixin, Document):
 			canceled = _canceled_snapshot(before_snapshot)
 			_store_cancel_receipt(self.gateway_name, request, "canceled", canceled)
 			return canceled
-		after_snapshot = _subscription_snapshot(after)
+		after_snapshot = _subscription_snapshot({"customerId": request["provider_customer_id"], **after})
 		_assert_correlated(after_snapshot, request)
 		state = "canceled" if after_snapshot["status"] == "canceled" else "known"
 		_store_cancel_receipt(self.gateway_name, request, state, after_snapshot)
@@ -202,7 +207,7 @@ class MollieSettings(MollieCheckoutMixin, Document):
 			f"/customers/{request['provider_customer_id']}"
 			f"/subscriptions/{request['provider_subscription_id']}"
 		)
-		snapshot = _subscription_snapshot(self._get(path))
+		snapshot = _subscription_snapshot({"customerId": request["provider_customer_id"], **self._get(path)})
 		_assert_correlated(snapshot, request)
 		return snapshot
 
@@ -301,8 +306,21 @@ class MollieSettings(MollieCheckoutMixin, Document):
 		remote_payment = self._get(f"/payments/{payment_id}")
 		if _resource_id(remote_payment, "tr_", "payment") != payment_id:
 			raise RecurringPaymentValidationError("Mollie returned a different payment resource")
+		sequence_type = remote_payment.get("sequenceType")
+		# An installment's own metadata may be absent. Use the exact
+		# customer-scoped subscription, never references from the callback body.
+		subscription = None
+		if sequence_type == "recurring":
+			customer, sub_id = remote_payment.get("customerId"), remote_payment.get("subscriptionId")
+			_require_mollie_id(customer, "cst_", "customerId")
+			_require_mollie_id(sub_id, "sub_", "subscriptionId")
+			subscription = self._get(f"/customers/{customer}/subscriptions/{sub_id}")
+			if subscription.get("id") != sub_id or subscription.get("customerId", customer) != customer:
+				raise RecurringPaymentValidationError("Subscription resource mismatch")
+			subscription = _project_subscription({"customerId": customer, **subscription})
+			if not remote_payment.get("metadata"):
+				remote_payment = {**remote_payment, "metadata": subscription["metadata"]}
 		payment = _project_payment(remote_payment)
-		sequence_type = payment.get("sequenceType")
 		bundle = {"payment": payment}
 		if sequence_type == "first" and payment.get("status") == "paid":
 			customer_id = payment.get("customerId")
@@ -320,17 +338,16 @@ class MollieSettings(MollieCheckoutMixin, Document):
 				raise MollieMandatePending(
 					"Paid first payment does not have an authoritative valid mandate yet"
 				)
-			bundle["mandate"] = _project_mandate(selected)
+			if (remote_payment.get("metadata") or {}).get("first_payment_method") == "ideal" and (
+				remote_payment.get("method") != "ideal"
+				or not payment.get("mandateId")
+				or selected.get("id") != payment["mandateId"]
+				or selected.get("method") != "directdebit"
+			):
+				raise MollieMandatePending("No matching valid direct debit mandate for iDEAL payment")
+			bundle["mandate"] = _project_mandate({"customerId": customer_id, **selected})
 		elif sequence_type == "recurring":
-			customer_id = payment.get("customerId")
-			subscription_id = payment.get("subscriptionId")
-			if not _valid_id(customer_id, "cst_") or not _valid_id(subscription_id, "sub_"):
-				raise RecurringPaymentValidationError(
-					"Recurring Mollie payment has no customer-scoped subscription"
-				)
-			bundle["subscription"] = _project_subscription(
-				self._get(f"/customers/{customer_id}/subscriptions/{subscription_id}")
-			)
+			bundle["subscription"] = subscription
 		elif sequence_type != "first":
 			raise RecurringPaymentValidationError("Mollie payment is not first or recurring")
 		return bundle
@@ -477,6 +494,8 @@ def _provider_metadata(request, *, include_merchant=True, provider_mandate_id=No
 	}
 	if include_merchant:
 		metadata["merchant_reference"] = request["merchant_reference"]
+		if request.get("first_payment_method"):
+			metadata["first_payment_method"] = request["first_payment_method"]
 	if provider_mandate_id:
 		metadata["provider_mandate_id"] = provider_mandate_id
 	return metadata
