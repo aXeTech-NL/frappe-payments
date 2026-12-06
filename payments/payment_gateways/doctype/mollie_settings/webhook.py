@@ -217,7 +217,9 @@ def _delivery_attempts(data):
 		return _MAX_DELIVERY_ATTEMPTS
 	return (
 		attempts
-		if type(attempts) is int and 0 <= attempts <= _MAX_DELIVERY_ATTEMPTS
+		if isinstance(attempts, int)
+		and not isinstance(attempts, bool)
+		and 0 <= attempts <= _MAX_DELIVERY_ATTEMPTS
 		else _MAX_DELIVERY_ATTEMPTS
 	)
 

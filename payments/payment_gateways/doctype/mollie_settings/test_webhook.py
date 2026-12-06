@@ -275,7 +275,7 @@ class TestMollieWebhookWorker(MollieWebhookTestCase):
 		):
 			handle_recurring_notification("Integration Request", log.name)
 
-		payment_event, mandate_event = [call.args[0] for call in emit.call_args_list]
+		payment_event, mandate_event = (call.args[0] for call in emit.call_args_list)
 		self.assertEqual(payment_event["payment"]["provider_mandate_id"], "mdt_pending1")
 		self.assertNotIn("mandate", payment_event)
 		self.assertEqual(mandate_event["mandate"]["provider_mandate_id"], "mdt_valid1")

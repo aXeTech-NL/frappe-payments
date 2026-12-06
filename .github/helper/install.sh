@@ -11,6 +11,10 @@ sudo apt install libcups2-dev redis-server mariadb-client
 pip install frappe-bench
 
 githubbranch=${GITHUB_BASE_REF:-${GITHUB_REF##*/}}
+# Helder's Payments integration targets the upstream v16 dependency line.
+if [[ ${GITHUB_BASE_REF:-$GITHUB_REF_NAME} == feature/commerce-checkout-v16 ]]; then
+    githubbranch=version-16
+fi
 frappeuser=${FRAPPE_USER:-"frappe"}
 frappebranch=${FRAPPE_BRANCH:-$githubbranch}
 erpnextbranch=${ERPNEXT_BRANCH:-$githubbranch}
